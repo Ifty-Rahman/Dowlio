@@ -58,6 +58,8 @@ public final class TestServer: @unchecked Sendable {
         public var requiredUserAgent: String?
         public var requiredOrigin: String?
         public var forbiddenAfterRequests: Int?
+        /// A POST to this file gets these bytes with a 200 instead of the file.
+        public var answerToPost: Data?
 
         public init(
             data: Data,
@@ -86,9 +88,11 @@ public final class TestServer: @unchecked Sendable {
             requiredReferrer: String? = nil,
             requiredUserAgent: String? = nil,
             requiredOrigin: String? = nil,
-            forbiddenAfterRequests: Int? = nil
+            forbiddenAfterRequests: Int? = nil,
+            answerToPost: Data? = nil
         ) {
             self.forbiddenAfterRequests = forbiddenAfterRequests
+            self.answerToPost = answerToPost
             self.requiredUserAgent = requiredUserAgent
             self.requiredOrigin = requiredOrigin
             self.requiredCookie = requiredCookie
@@ -406,6 +410,10 @@ public final class TestServer: @unchecked Sendable {
 
         if let origin = file.requiredOrigin, headers["origin"] != origin {
             return send(status: "404 Not Found", headers: [:], body: Data(), hold: nil, on: connection)
+        }
+
+        if request.method == "POST", let answer = file.answerToPost {
+            return send(status: "200 OK", headers: file.headers, body: answer, hold: nil, on: connection)
         }
 
         if let form = file.requiredForm, request.method != "POST" || request.body != form {
