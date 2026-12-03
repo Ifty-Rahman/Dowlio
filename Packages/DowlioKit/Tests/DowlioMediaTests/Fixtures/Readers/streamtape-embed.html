@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<title>Streamtape.com</title>
+	<meta name="og:title" content="Harbour at dawn (sample clip)">
+	<meta name="og:image" content="{{server}}/thumbs/harbour.jpg">
+</head>
+<body>
+	<div class="play-overlay"></div>
+	<video crossorigin="anonymous" id="mainvideo" width="100%" height="100%" playsinline preload="metadata"></video>
+	<div id="ideoolink" style="display:none;">/{{host}}/get_video?id=pj07qYreMqsrawZ&expires=1796393502&ip=FREOD0xFERSNFt&token=decoy1</div>
+<span id="botlink" style="display:none;">/{{host}}/get_video?id=pj07qYreMqsrawZ&expires=1796393502&ip=FREOD0xFERSNFt&token=decoy2</span>
+<div id="robotlink" style="display:none;">/{{host}}/get_video?id=pj07qYreMqsrawZ&expires=1796393502&ip=FREOD0xFERSNFt&token=decoy3</div>
+<script>document.getElementById('ideoolink').innerHTML = "/{{host}}/get_video?id=pj0" + ''+ ('xcdb7qYreMqsrawZ&expires=1796393502&ip=FREOD0xFERSNFt&token=decoy4').substring(1).substring(2);
+document.getElementById('ideoolink').innerHTML = "//{{host}}/get_video?id=pj" + ''+ ('xnftb7qYreMqsrawZ&expires=1796393502&ip=FREOD0xFERSNFt&token=decoy5').substring(3).substring(1);
+document.getElementById('botlink').innerHTML = '//{{host}}/get_video?id=pj'+ ('xyza07qYreMqsrawZ&expires=1796393502&ip=FREOD0xFERSNFt&token=LIZ9RRQYHlHs').substring(4);
+document.getElementById('robotlink').innerHTML = '//{{host}}/get_video?id=pj'+ ('xcd07qYreMqsrawZ&expires=1796393502&ip=FREOD0xFERSNFt&token=decoy6').substring(2).substring(1);
+</script>
+<script>
+var pcl=0;$(document).ready(function(){var srclink =  $('#botlink').text() + '&stream=1';$(".play-overlay").click(function(){pcl++;if(pcl<2){return;}$(".play-overlay").hide();document.getElementById("mainvideo").src = srclink;});});
+</script>
+</body>
+</html>

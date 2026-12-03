@@ -129,15 +129,64 @@ struct HTMLReader {
         return own + entry.values.flatMap { value in value is [Any] || value is [String: Any] ? mediaObjects(in: value) : [] }
     }
 
+    struct PlayForm {
+        var url: URL
+        var fields: [(name: String, value: String)]
+
+        var body: Data {
+            var allowed = CharacterSet.urlQueryAllowed
+            allowed.remove(charactersIn: "&=+")
+            let pairs = fields.map { field in
+                [field.name, field.value].map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0 }.joined(separator: "=")
+            }
+            return Data(pairs.joined(separator: "&").utf8)
+        }
+    }
+
+    /// A player that shows only a press-to-play button, posting a form of hidden fields back to
+    /// its own page, which answers with the real player.
+    var playForm: PlayForm? {
+        guard media.isEmpty, scriptMedia.isEmpty, frames.isEmpty, !hasVideoElement else { return nil }
+        let forms = html.matches(of: /(?is)<form\b([^>]*)>(.*?)<\/form\s*>/)
+        guard forms.count == 1, let form = forms.first,
+              let opening = Self.tags(in: "<form" + form.output.1 + ">", named: ["form"]).first,
+              opening.attributes["method"]?.lowercased() == "post" else { return nil }
+        let action = opening.attributes["action"].flatMap { $0.isEmpty ? nil : $0 }
+        guard let target = action.map({ Self.resolve($0, against: base) }) ?? base, Self.samePage(target, base) else { return nil }
+        let inner = String(form.output.2)
+        guard inner.range(of: #"<(textarea|select)\b"#, options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
+        let inputs = Self.tags(in: inner, named: ["input"])
+        guard !inputs.isEmpty, inputs.allSatisfy({ $0.attributes["type"]?.lowercased() == "hidden" }) else { return nil }
+        return PlayForm(url: target, fields: inputs.compactMap { input in
+            input.attributes["name"].map { ($0, input.attributes["value"] ?? "") }
+        })
+    }
+
+    private static func samePage(_ one: URL, _ other: URL) -> Bool {
+        func withoutFragment(_ url: URL) -> String {
+            var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            parts?.fragment = nil
+            return parts?.string ?? url.absoluteString
+        }
+        return withoutFragment(one) == withoutFragment(other)
+    }
+
     func playerFrames(recognisedBy readers: [any SiteReader]) -> [Frame] {
+        func post(_ url: URL) -> String? {
+            readers.first { $0.recognises(url) }.flatMap { reader in reader.post(in: url).map { "\(reader.name) \($0)" } }
+        }
         let usable = frames.filter { !AdSites.hosts($0.url) }
-        var recognised = usable.filter { frame in readers.contains { $0.recognises(frame.url) } }
-        for url in readers.flatMap({ $0.embeds(in: html) }) where !recognised.contains(where: { $0.url == url }) {
-            recognised.append(Frame(url: url))
+        var recognised: [Frame] = []
+        var seen = Set([post(base)].compactMap { $0 })
+        for frame in usable.filter({ frame in readers.contains { $0.recognises(frame.url) } }) + readers.flatMap({ $0.embeds(in: html) }).map({ Frame(url: $0) }) {
+            guard !recognised.contains(where: { $0.url == frame.url }), seen.insert(post(frame.url) ?? frame.url.absoluteString).inserted else { continue }
+            recognised.append(frame)
         }
         guard recognised.isEmpty, !hasVideoElement else { return recognised }
         let players = usable.filter(\.canHoldAPlayer)
-        return players.count == 1 ? players : []
+        if players.count == 1 { return players }
+        let landscape = players.filter(\.isLandscape)
+        return landscape.count == 1 ? landscape : []
     }
 
     struct Frame {
@@ -149,6 +198,11 @@ struct HTMLReader {
 
         var canHoldAPlayer: Bool {
             (width ?? Self.smallestPlayer.width) >= Self.smallestPlayer.width && (height ?? Self.smallestPlayer.height) >= Self.smallestPlayer.height
+        }
+
+        var isLandscape: Bool {
+            guard let width, let height, height > 0 else { return false }
+            return Double(width) / Double(height) >= 1.3
         }
     }
 

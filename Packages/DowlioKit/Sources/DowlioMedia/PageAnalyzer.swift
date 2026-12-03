@@ -212,7 +212,10 @@ public struct PageAnalyzer: Sendable {
     ) async {
         async let fromFrames = frameCandidates(on: page, reading: reading, within: longestLooking - (ContinuousClock.now - start))
         let steps = await quickSteps(on: page, reading: reading, refusals: refusals, report: report)
-        let framed = await fromFrames
+        var framed = await fromFrames
+        if steps.found.isEmpty, framed.isEmpty, page.hasDataFromDowlioConnect {
+            framed = await frameCandidates(on: page, reading: reading, within: longestLooking - (ContinuousClock.now - start), evenWithBrowserMedia: true)
+        }
         var found = framed.isEmpty ? steps.found : Self.merged(steps.found + framed)
         switch await youTubeEmbeds(in: reading, on: page, within: longestLooking - (ContinuousClock.now - start)) {
         case .found(let embedded) where !embedded.isEmpty:
@@ -418,8 +421,8 @@ public struct PageAnalyzer: Sendable {
 
     static let mostFramesRead = 3
 
-    private func frameCandidates(on page: SentPage, reading: HTMLReader?, within limit: Duration) async -> [Candidate] {
-        guard page.framedBy == nil, !page.hasDataFromDowlioConnect, let reading else { return [] }
+    private func frameCandidates(on page: SentPage, reading: HTMLReader?, within limit: Duration, evenWithBrowserMedia: Bool = false) async -> [Candidate] {
+        guard page.framedBy == nil, evenWithBrowserMedia || !page.hasDataFromDowlioConnect, let reading else { return [] }
         let picked = Array(reading.playerFrames(recognisedBy: readers).prefix(Self.mostFramesRead))
         guard !picked.isEmpty else { return [] }
         let parentLabel = Self.label(of: page, reading: reading)
@@ -460,10 +463,19 @@ public struct PageAnalyzer: Sendable {
         return QuickSteps(found: Self.joined(fromPage, site, on: page), readerFound: site != nil)
     }
 
-    private func quickCandidates(on page: SentPage, labelledAs fallback: String) async -> [Candidate] {
+    private func quickCandidates(on page: SentPage, labelledAs fallback: String, readsFramesInside: Bool = true) async -> [Candidate] {
         let refusals = Refusals()
         let reading = await read(page, refusals: refusals)
         let steps = await quickSteps(on: page, reading: reading, refusals: refusals) { _ in }
+        if steps.found.isEmpty, readsFramesInside, let reading {
+            let inside = reading.playerFrames(recognisedBy: readers).filter { frame in readers.contains { $0.recognises(frame.url) } }
+            var found: [Candidate] = []
+            for frame in inside.prefix(Self.mostFramesRead) {
+                let framed = SentPage(url: frame.url, userAgent: page.userAgent, framedBy: page.url)
+                found += await quickCandidates(on: framed, labelledAs: fallback, readsFramesInside: false)
+            }
+            return found
+        }
         let ownLabel = Self.label(of: page, reading: reading)
         let titled = reading?.title != nil
         return steps.found.map { candidate in
@@ -1126,8 +1138,17 @@ public struct PageAnalyzer: Sendable {
         }
         guard let (data, http) = await fetch(request, refusals: refusals),
               LinkInspection.isWebPage(mimeType: http.value(forHTTPHeaderField: "Content-Type")) else { return nil }
-        let html = String(decoding: data, as: UTF8.self)
-        return HTMLReader(html, base: http.url ?? page.url)
+        let reading = HTMLReader(String(decoding: data, as: UTF8.self), base: http.url ?? page.url)
+        guard let form = reading.playForm else { return reading }
+        request.url = form.url
+        request.httpMethod = "POST"
+        request.httpBody = form.body
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue(reading.base.absoluteString, forHTTPHeaderField: "Referer")
+        request.setValue("same-origin", forHTTPHeaderField: "Sec-Fetch-Site")
+        guard let (played, answer) = await fetch(request, refusals: refusals),
+              LinkInspection.isWebPage(mimeType: answer.value(forHTTPHeaderField: "Content-Type")) else { return reading }
+        return HTMLReader(String(decoding: played, as: UTF8.self), base: answer.url ?? form.url)
     }
 
     private static let mostRefreshes = 3
